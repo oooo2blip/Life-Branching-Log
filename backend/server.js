@@ -139,6 +139,133 @@ function getCurrentPath() {
   return path;
 }
 
+function getRootNodeId() {
+  const db = getDb();
+  const result = db.exec("SELECT id FROM nodes WHERE is_root = 1");
+  if (result.length > 0 && result[0].values.length > 0) {
+    return result[0].values[0][0];
+  }
+  return null;
+}
+
+function getAllPathsToNode(targetNodeId) {
+  const allPaths = [];
+  const rootId = getRootNodeId();
+  
+  if (!rootId) return allPaths;
+  
+  function dfs(currentNodeId, path, branches) {
+    const node = getNodeById(currentNodeId);
+    if (!node) return;
+    
+    const currentPath = [...path, node];
+    const currentBranches = [...branches];
+    
+    if (currentNodeId === targetNodeId) {
+      allPaths.push({
+        path: currentPath,
+        branches: currentBranches,
+        length: currentPath.length
+      });
+      return;
+    }
+    
+    const outgoingBranches = getOutgoingBranches(currentNodeId);
+    for (const branch of outgoingBranches) {
+      dfs(branch.to_node_id, currentPath, [...currentBranches, branch]);
+    }
+  }
+  
+  dfs(rootId, [], []);
+  
+  return allPaths;
+}
+
+function getNodeDetailWithPaths(nodeId) {
+  const node = getNodeById(nodeId);
+  if (!node) return null;
+  
+  const incomingBranch = getIncomingBranch(nodeId);
+  const outgoingBranches = getOutgoingBranches(nodeId);
+  const allPaths = getAllPathsToNode(nodeId);
+  
+  const currentNodeId = getCurrentNodeId();
+  const isCurrentNode = currentNodeId === nodeId;
+  const isOnCurrentPath = getCurrentPath().some(n => n.id === nodeId);
+  
+  let parentNode = null;
+  if (incomingBranch) {
+    parentNode = getNodeById(incomingBranch.from_node_id);
+  }
+  
+  const childrenNodes = outgoingBranches.map(branch => ({
+    branch,
+    node: getNodeById(branch.to_node_id)
+  }));
+  
+  return {
+    node,
+    parentNode,
+    incomingBranch,
+    childrenNodes,
+    outgoingBranches,
+    allPaths,
+    isCurrentNode,
+    isOnCurrentPath,
+    pathCount: allPaths.length
+  };
+}
+
+function getAllNodes() {
+  const db = getDb();
+  const result = db.exec(`
+    SELECT n.*, 
+           b.choice_text as incoming_choice,
+           b.is_selected as incoming_is_selected,
+           fn.title as from_node_title
+    FROM nodes n
+    LEFT JOIN branches b ON n.id = b.to_node_id
+    LEFT JOIN nodes fn ON b.from_node_id = fn.id
+    ORDER BY n.created_at DESC
+  `);
+  
+  const nodes = [];
+  if (result.length > 0) {
+    const cols = result[0].columns;
+    result[0].values.forEach(vals => {
+      const node = {};
+      cols.forEach((col, i) => {
+        node[col] = vals[i];
+      });
+      nodes.push(node);
+    });
+  }
+  return nodes;
+}
+
+function getTimeline() {
+  const allNodes = getAllNodes();
+  const currentNodeId = getCurrentNodeId();
+  const currentPath = getCurrentPath();
+  const currentPathIds = new Set(currentPath.map(n => n.id));
+  
+  const timeline = allNodes.map(node => {
+    const incomingBranch = getIncomingBranch(node.id);
+    const outgoingBranches = getOutgoingBranches(node.id);
+    
+    return {
+      ...node,
+      isCurrent: node.id === currentNodeId,
+      isOnCurrentPath: currentPathIds.has(node.id),
+      incomingBranch,
+      hasBranches: outgoingBranches.length > 0,
+      branchCount: outgoingBranches.length
+    };
+  });
+  
+  return timeline;
+}
+
 app.get('/api/tree', (req, res) => {
   try {
     const db = getDb();
@@ -333,6 +460,91 @@ app.get('/api/node/:nodeId', (req, res) => {
   } catch (error) {
     console.error('Error getting node:', error);
     res.status(500).json({ error: 'Failed to get node' });
+  }
+});
+
+app.get('/api/node/:nodeId/detail', (req, res) => {
+  try {
+    const { nodeId } = req.params;
+    const detail = getNodeDetailWithPaths(nodeId);
+    
+    if (!detail) {
+      return res.status(404).json({ error: 'Node not found' });
+    }
+    
+    res.json(detail);
+  } catch (error) {
+    console.error('Error getting node detail:', error);
+    res.status(500).json({ error: 'Failed to get node detail' });
+  }
+});
+
+app.get('/api/nodes', (req, res) => {
+  try {
+    const nodes = getAllNodes();
+    const currentPath = getCurrentPath();
+    const currentPathIds = new Set(currentPath.map(n => n.id));
+    const currentNodeId = getCurrentNodeId();
+    
+    const nodesWithStatus = nodes.map(node => ({
+      ...node,
+      isCurrent: node.id === currentNodeId,
+      isOnCurrentPath: currentPathIds.has(node.id)
+    }));
+    
+    res.json({
+      nodes: nodesWithStatus,
+      total: nodesWithStatus.length,
+      currentNodeId
+    });
+  } catch (error) {
+    console.error('Error getting all nodes:', error);
+    res.status(500).json({ error: 'Failed to get all nodes' });
+  }
+});
+
+app.get('/api/timeline', (req, res) => {
+  try {
+    const timeline = getTimeline();
+    const currentPath = getCurrentPath();
+    
+    res.json({
+      timeline,
+      currentPath,
+      totalNodes: timeline.length
+    });
+  } catch (error) {
+    console.error('Error getting timeline:', error);
+    res.status(500).json({ error: 'Failed to get timeline' });
+  }
+});
+
+app.post('/api/jump-to-node', (req, res) => {
+  try {
+    const { nodeId } = req.body;
+    
+    if (!nodeId) {
+      return res.status(400).json({ error: 'Node ID is required' });
+    }
+    
+    const targetNode = getNodeById(nodeId);
+    if (!targetNode) {
+      return res.status(404).json({ error: 'Node not found' });
+    }
+    
+    setCurrentNodeId(nodeId);
+    
+    const currentPath = getCurrentPath();
+    
+    res.json({
+      success: true,
+      currentNode: targetNode,
+      currentPath,
+      message: `已跳转到节点: ${targetNode.title}`
+    });
+  } catch (error) {
+    console.error('Error jumping to node:', error);
+    res.status(500).json({ error: 'Failed to jump to node' });
   }
 });
 

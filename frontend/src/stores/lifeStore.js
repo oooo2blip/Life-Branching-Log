@@ -11,7 +11,16 @@ export const useLifeStore = defineStore('life', {
     error: null,
     selectedNodeId: null,
     viewScale: 1,
-    viewOffset: { x: 0, y: 0 }
+    viewOffset: { x: 0, y: 0 },
+    
+    allNodes: [],
+    selectedNodeDetail: null,
+    selectedNodeLoading: false,
+    timeline: [],
+    timelineLoading: false,
+    showNodeDetail: false,
+    showTimeline: false,
+    showNodeIndex: false
   }),
 
   actions: {
@@ -119,6 +128,107 @@ export const useLifeStore = defineStore('life', {
     resetView() {
       this.viewScale = 1
       this.viewOffset = { x: 0, y: 0 }
+    },
+
+    async fetchAllNodes() {
+      this.loading = true
+      try {
+        const response = await axios.get('/api/nodes')
+        this.allNodes = response.data.nodes
+        return response.data
+      } catch (error) {
+        this.error = error.message
+        console.error('Failed to fetch all nodes:', error)
+        throw error
+      } finally {
+        this.loading = false
+      }
+    },
+
+    async fetchNodeDetail(nodeId) {
+      this.selectedNodeLoading = true
+      this.selectedNodeDetail = null
+      
+      try {
+        const response = await axios.get(`/api/node/${nodeId}/detail`)
+        this.selectedNodeDetail = response.data
+        this.selectedNodeId = nodeId
+        this.showNodeDetail = true
+        return response.data
+      } catch (error) {
+        this.error = error.message
+        console.error('Failed to fetch node detail:', error)
+        throw error
+      } finally {
+        this.selectedNodeLoading = false
+      }
+    },
+
+    async fetchTimeline() {
+      this.timelineLoading = true
+      try {
+        const response = await axios.get('/api/timeline')
+        this.timeline = response.data.timeline
+        return response.data
+      } catch (error) {
+        this.error = error.message
+        console.error('Failed to fetch timeline:', error)
+        throw error
+      } finally {
+        this.timelineLoading = false
+      }
+    },
+
+    async jumpToNode(nodeId) {
+      this.loading = true
+      try {
+        const response = await axios.post('/api/jump-to-node', {
+          nodeId
+        })
+        await this.fetchTree()
+        await this.fetchCurrentNode()
+        await this.fetchAllNodes()
+        await this.fetchTimeline()
+        return response.data
+      } catch (error) {
+        this.error = error.message
+        console.error('Failed to jump to node:', error)
+        throw error
+      } finally {
+        this.loading = false
+      }
+    },
+
+    async viewNodeDetail(nodeId) {
+      await this.fetchNodeDetail(nodeId)
+    },
+
+    closeNodeDetail() {
+      this.showNodeDetail = false
+      this.selectedNodeDetail = null
+    },
+
+    toggleNodeIndex() {
+      this.showNodeIndex = !this.showNodeIndex
+      if (this.showNodeIndex && this.allNodes.length === 0) {
+        this.fetchAllNodes()
+      }
+    },
+
+    toggleTimeline() {
+      this.showTimeline = !this.showTimeline
+      if (this.showTimeline && this.timeline.length === 0) {
+        this.fetchTimeline()
+      }
+    },
+
+    async refreshAll() {
+      await Promise.all([
+        this.fetchTree(),
+        this.fetchCurrentNode(),
+        this.fetchAllNodes(),
+        this.fetchTimeline()
+      ])
     }
   },
 

@@ -2,24 +2,36 @@
   <div class="apple-card p-6 overflow-hidden">
     <div class="flex items-center justify-between mb-4">
       <h2 class="text-lg font-semibold text-apple-dark">人生树</h2>
-      <div class="flex items-center gap-2">
-        <button 
-          @click="zoomOut"
-          class="w-8 h-8 rounded-lg bg-apple-gray flex items-center justify-center hover:bg-gray-200 transition-colors"
-        >
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4" />
-          </svg>
-        </button>
-        <span class="text-sm text-apple-medium w-12 text-center">{{ Math.round(scale * 100) }}%</span>
-        <button 
-          @click="zoomIn"
-          class="w-8 h-8 rounded-lg bg-apple-gray flex items-center justify-center hover:bg-gray-200 transition-colors"
-        >
-          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-          </svg>
-        </button>
+      <div class="flex items-center gap-3">
+        <div v-if="lifeStore.selectedNodeId" class="flex items-center gap-2 px-3 py-1.5 bg-apple-blue/10 rounded-lg">
+          <span class="w-2 h-2 rounded-full bg-apple-blue animate-pulse"></span>
+          <span class="text-xs text-apple-blue font-medium">已选中节点</span>
+          <button
+            @click="clearSelection"
+            class="text-xs text-apple-medium hover:text-apple-dark transition-colors"
+          >
+            清除
+          </button>
+        </div>
+        <div class="flex items-center gap-1">
+          <button 
+            @click="zoomOut"
+            class="w-8 h-8 rounded-lg bg-apple-gray flex items-center justify-center hover:bg-gray-200 transition-colors"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 12H4" />
+            </svg>
+          </button>
+          <span class="text-sm text-apple-medium w-12 text-center">{{ Math.round(scale * 100) }}%</span>
+          <button 
+            @click="zoomIn"
+            class="w-8 h-8 rounded-lg bg-apple-gray flex items-center justify-center hover:bg-gray-200 transition-colors"
+          >
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
+            </svg>
+          </button>
+        </div>
       </div>
     </div>
     
@@ -75,6 +87,16 @@
           >
             <polygon points="0 0, 10 3.5, 0 7" fill="#D1D1D6" />
           </marker>
+          <marker 
+            id="arrowhead-selected" 
+            markerWidth="10" 
+            markerHeight="7" 
+            refX="9" 
+            refY="3.5" 
+            orient="auto"
+          >
+            <polygon points="0 0, 10 3.5, 0 7" fill="#FF9500" />
+          </marker>
           
           <filter id="node-shadow" x="-50%" y="-50%" width="200%" height="200%">
             <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.15"/>
@@ -83,30 +105,65 @@
           <filter id="node-shadow-active" x="-50%" y="-50%" width="200%" height="200%">
             <feDropShadow dx="0" dy="4" stdDeviation="6" flood-opacity="0.25"/>
           </filter>
+          
+          <filter id="node-shadow-selected" x="-50%" y="-50%" width="200%" height="200%">
+            <feDropShadow dx="0" dy="6" stdDeviation="10" flood-opacity="0.3"/>
+          </filter>
+          
+          <linearGradient id="selected-gradient" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" style="stop-color:#FF9500;stop-opacity:1" />
+            <stop offset="100%" style="stop-color:#FF6B00;stop-opacity:1" />
+          </linearGradient>
         </defs>
 
         <template v-if="lifeStore.tree && nodesWithPositions.length > 0">
+          <g class="edges-background" opacity="0.3">
+            <template v-for="edge in dimmedEdges" :key="'dim-' + edge.id">
+              <path
+                :d="edge.path"
+                stroke="#E5E5EA"
+                stroke-width="1"
+                stroke-dasharray="4,4"
+                fill="none"
+                class="transition-all duration-300"
+              />
+            </template>
+          </g>
+          
           <g class="edges">
-            <template v-for="edge in edges" :key="edge.id">
+            <template v-for="edge in visibleEdges" :key="edge.id">
               <path
                 :d="edge.path"
                 :stroke="edge.strokeColor"
                 :stroke-width="edge.strokeWidth"
-                :stroke-dasharray="edge.isCurrent ? 'none' : '6,4'"
+                :stroke-dasharray="edge.isCurrent ? 'none' : edge.isOnSelectedPath ? 'none' : '6,4'"
                 fill="none"
                 :marker-end="edge.markerType"
                 class="transition-all duration-300"
+                :class="{ 'opacity-30': edge.isDimmed }"
               />
-              <text 
-                :x="edge.labelX" 
-                :y="edge.labelY"
-                :fill="edge.isCurrent ? '#007AFF' : '#86868B'"
-                font-size="11"
-                text-anchor="middle"
-                class="pointer-events-none select-none"
-              >
-                {{ edge.choiceText }}
-              </text>
+              <g v-if="edge.showLabel" class="transition-all duration-300" :class="{ 'opacity-0': edge.isDimmed }">
+                <rect
+                  :x="edge.labelX - 30"
+                  :y="edge.labelY - 12"
+                  width="60"
+                  height="18"
+                  rx="4"
+                  :fill="edge.isCurrent ? '#E8F3FF' : edge.isOnSelectedPath ? '#FFF3E0' : '#F5F5F7'"
+                />
+                <text 
+                  :x="edge.labelX" 
+                  :y="edge.labelY"
+                  :fill="edge.isCurrent ? '#007AFF' : edge.isOnSelectedPath ? '#FF9500' : '#86868B'"
+                  font-size="10"
+                  font-weight="500"
+                  text-anchor="middle"
+                  dominant-baseline="middle"
+                  class="pointer-events-none select-none"
+                >
+                  {{ displayLabel(edge.choiceText) }}
+                </text>
+              </g>
             </template>
           </g>
 
@@ -118,44 +175,94 @@
                 class="cursor-pointer"
               >
                 <ellipse
+                  v-if="node.isSelected || node.isHighlighted"
+                  :rx="node.rx + 8"
+                  :ry="node.ry + 8"
+                  :fill="node.isSelected ? 'url(#selected-gradient)' : '#E8F3FF'"
+                  :opacity="0.3"
+                  class="transition-all duration-300"
+                />
+                
+                <ellipse
                   :rx="node.rx"
                   :ry="node.ry"
                   :fill="node.fillColor"
                   :stroke="node.strokeColor"
                   :stroke-width="node.strokeWidth"
-                  :filter="node.isCurrent ? 'url(#node-shadow-active)' : 'url(#node-shadow)'"
+                  :filter="node.filter"
                   class="transition-all duration-300"
                 />
+                
                 <text
                   text-anchor="middle"
                   dy="0.35em"
                   :fill="node.textColor"
-                  :font-weight="node.isCurrent ? '600' : '400'"
+                  :font-weight="node.isCurrent || node.isSelected ? '600' : '400'"
                   font-size="13"
                   class="pointer-events-none select-none"
                 >
                   {{ displayTitle(node.title) }}
                 </text>
                 
-                <circle
-                  v-if="node.isCurrent"
-                  :cx="node.rx + 8"
-                  :cy="-node.ry + 8"
-                  r="8"
-                  fill="#007AFF"
-                  class="animate-pulse"
-                />
-                <text
-                  v-if="node.isCurrent"
-                  :x="node.rx + 8"
-                  :y="-node.ry + 12"
-                  text-anchor="middle"
-                  fill="white"
-                  font-size="10"
-                  font-weight="bold"
-                >
-                  ●
-                </text>
+                <g v-if="node.isCurrent">
+                  <circle
+                    :cx="node.rx + 8"
+                    :cy="-node.ry + 8"
+                    r="10"
+                    fill="#007AFF"
+                    class="animate-pulse"
+                  />
+                  <text
+                    :x="node.rx + 8"
+                    :y="-node.ry + 12"
+                    text-anchor="middle"
+                    fill="white"
+                    font-size="10"
+                    font-weight="bold"
+                  >
+                    ●
+                  </text>
+                </g>
+                
+                <g v-if="node.isSelected && !node.isCurrent">
+                  <circle
+                    :cx="node.rx + 8"
+                    :cy="-node.ry + 8"
+                    r="10"
+                    fill="#FF9500"
+                  />
+                  <text
+                    :x="node.rx + 8"
+                    :y="-node.ry + 12"
+                    text-anchor="middle"
+                    fill="white"
+                    font-size="10"
+                    font-weight="bold"
+                  >
+                    ◉
+                  </text>
+                </g>
+                
+                <g v-if="node.branchCount > 0 && !node.isCurrent && !node.isSelected">
+                  <circle
+                    :cx="node.rx + 6"
+                    :cy="-node.ry + 6"
+                    r="8"
+                    fill="white"
+                    stroke="#D1D1D6"
+                    stroke-width="1.5"
+                  />
+                  <text
+                    :x="node.rx + 6"
+                    :y="-node.ry + 9"
+                    text-anchor="middle"
+                    fill="#86868B"
+                    font-size="9"
+                    font-weight="bold"
+                  >
+                    {{ node.branchCount }}
+                  </text>
+                </g>
               </g>
             </template>
           </g>
@@ -174,7 +281,7 @@
         </g>
       </svg>
 
-      <div class="absolute bottom-4 left-4 flex gap-4 text-xs text-apple-medium">
+      <div class="absolute bottom-4 left-4 flex flex-wrap gap-3 text-xs text-apple-medium bg-white/80 backdrop-blur-sm px-4 py-2 rounded-lg">
         <div class="flex items-center gap-2">
           <div class="w-3 h-3 rounded-full bg-apple-blue"></div>
           <span>当前节点</span>
@@ -184,26 +291,36 @@
           <span>当前路径</span>
         </div>
         <div class="flex items-center gap-2">
+          <div class="w-3 h-3 rounded-full bg-apple-orange"></div>
+          <span>选中节点</span>
+        </div>
+        <div class="flex items-center gap-2">
           <div class="w-3 h-3 rounded-full bg-gray-300"></div>
           <span>未选择路径</span>
         </div>
       </div>
 
-      <div class="absolute top-4 left-4 text-xs text-apple-medium">
+      <div class="absolute top-4 left-4 text-xs text-apple-medium bg-white/80 backdrop-blur-sm px-3 py-1.5 rounded-lg">
         鼠标拖拽移动 · 滚轮缩放 · 点击节点查看详情
+      </div>
+      
+      <div v-if="hasSelectedNode" class="absolute top-4 right-4 bg-apple-orange/90 text-white px-4 py-2 rounded-lg text-xs">
+        <div class="flex items-center gap-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+          </svg>
+          <span>高亮显示选中节点的所有可达路径</span>
+        </div>
       </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, watch } from 'vue'
 import { useLifeStore } from '../stores/lifeStore'
 
 const lifeStore = useLifeStore()
-
-const containerRef = ref(null)
-const svgRef = ref(null)
 
 const scale = ref(1)
 const offset = ref({ x: 50, y: 50 })
@@ -213,10 +330,90 @@ const lastPosition = ref({ x: 0, y: 0 })
 const svgWidth = ref(800)
 const svgHeight = ref(600)
 
-const NODE_WIDTH = 120
+const NODE_WIDTH = 130
 const NODE_HEIGHT = 50
-const LEVEL_SPACING = 100
-const SIBLING_SPACING = 20
+const LEVEL_SPACING = 120
+const SIBLING_SPACING = 30
+
+const hasSelectedNode = computed(() => !!lifeStore.selectedNodeId)
+
+function getAllNodeIdsInTree(tree) {
+  const ids = new Set()
+  
+  function traverse(node) {
+    if (node) {
+      ids.add(node.id)
+      if (node.children) {
+        node.children.forEach(traverse)
+      }
+    }
+  }
+  
+  if (tree) {
+    traverse(tree)
+  }
+  
+  return ids
+}
+
+function findAllPathsToNode(tree, targetNodeId) {
+  const allPaths = []
+  
+  function dfs(node, currentPath, currentEdges) {
+    if (!node) return
+    
+    const newPath = [...currentPath, node.id]
+    
+    if (node.id === targetNodeId) {
+      allPaths.push({
+        nodeIds: newPath,
+        edgeData: [...currentEdges]
+      })
+      return
+    }
+    
+    if (node.children) {
+      node.children.forEach(child => {
+        dfs(child, newPath, [...currentEdges, {
+          fromId: node.id,
+          toId: child.id,
+          branch: child.branchFromParent
+        }])
+      })
+    }
+  }
+  
+  dfs(tree, [], [])
+  return allPaths
+}
+
+const highlightedNodeIds = computed(() => {
+  if (!lifeStore.tree || !lifeStore.selectedNodeId) return new Set()
+  
+  const paths = findAllPathsToNode(lifeStore.tree, lifeStore.selectedNodeId)
+  const ids = new Set()
+  
+  paths.forEach(path => {
+    path.nodeIds.forEach(id => ids.add(id))
+  })
+  
+  return ids
+})
+
+const highlightedEdgeKeys = computed(() => {
+  if (!lifeStore.tree || !lifeStore.selectedNodeId) return new Set()
+  
+  const paths = findAllPathsToNode(lifeStore.tree, lifeStore.selectedNodeId)
+  const keys = new Set()
+  
+  paths.forEach(path => {
+    path.edgeData.forEach(edge => {
+      keys.add(`${edge.fromId}-${edge.toId}`)
+    })
+  })
+  
+  return keys
+})
 
 const nodesWithPositions = computed(() => {
   if (!lifeStore.tree) return []
@@ -228,16 +425,27 @@ const nodesWithPositions = computed(() => {
     const subtreeWidth = getSubtreeWidth(node)
     
     const x = calculateX(node, level, siblingIndex, totalSiblings)
-    const y = 50 + level * LEVEL_SPACING
+    const y = 60 + level * LEVEL_SPACING
     
     positions.set(node.id, { x, y, level })
-    nodes.push({ ...node, x, y })
+    
+    const outgoingBranches = getOutgoingBranchesFromNode(node)
+    nodes.push({ 
+      ...node, 
+      x, 
+      y,
+      branchCount: outgoingBranches.length
+    })
     
     if (node.children && node.children.length > 0) {
       node.children.forEach((child, index) => {
         calculateLayout(child, level + 1, index, node.children.length)
       })
     }
+  }
+  
+  function getOutgoingBranchesFromNode(node) {
+    return node.children ? node.children.length : 0
   }
   
   function getSubtreeWidth(node) {
@@ -257,7 +465,7 @@ const nodesWithPositions = computed(() => {
   }
   
   function calculateX(node, level, siblingIndex, totalSiblings) {
-    const parentX = 400
+    const parentX = 450
     
     if (level === 0) {
       return parentX
@@ -296,31 +504,44 @@ const nodesWithPositions = computed(() => {
   let maxY = 0
   
   nodes.forEach(node => {
-    maxX = Math.max(maxX, node.x + NODE_WIDTH / 2 + 50)
-    maxY = Math.max(maxY, node.y + NODE_HEIGHT / 2 + 50)
+    maxX = Math.max(maxX, node.x + NODE_WIDTH / 2 + 100)
+    maxY = Math.max(maxY, node.y + NODE_HEIGHT / 2 + 100)
   })
   
-  svgWidth.value = Math.max(800, maxX)
+  svgWidth.value = Math.max(900, maxX)
   svgHeight.value = Math.max(600, maxY)
   
   return nodes.map(node => {
     const pos = positions.get(node.id)
     const isCurrent = lifeStore.isCurrentNode(node.id)
     const isOnPath = lifeStore.isOnCurrentPath(node.id)
+    const isSelected = node.id === lifeStore.selectedNodeId
+    const isHighlighted = highlightedNodeIds.value.has(node.id)
     
     let fillColor = '#FFFFFF'
     let strokeColor = '#D1D1D6'
     let strokeWidth = 1.5
     let textColor = '#1D1D1F'
+    let filter = 'url(#node-shadow)'
     
     if (isCurrent) {
       fillColor = '#007AFF'
       strokeColor = '#007AFF'
-      strokeWidth = 2
+      strokeWidth = 2.5
       textColor = '#FFFFFF'
+      filter = 'url(#node-shadow-active)'
+    } else if (isSelected) {
+      fillColor = '#FFF3E0'
+      strokeColor = '#FF9500'
+      strokeWidth = 3
+      filter = 'url(#node-shadow-selected)'
     } else if (isOnPath) {
       strokeColor = '#007AFF'
       strokeWidth = 2
+    } else if (isHighlighted && hasSelectedNode.value) {
+      strokeColor = '#FF9500'
+      strokeWidth = 2
+      fillColor = '#FFFDF5'
     }
     
     return {
@@ -331,29 +552,34 @@ const nodesWithPositions = computed(() => {
       ry: NODE_HEIGHT / 2,
       isCurrent,
       isOnPath,
+      isSelected,
+      isHighlighted,
       fillColor,
       strokeColor,
       strokeWidth,
-      textColor
+      textColor,
+      filter
     }
   })
 })
 
-const edges = computed(() => {
+const allEdges = computed(() => {
   if (!lifeStore.tree) return []
   
   const edges = []
   
   function traverse(node) {
     if (node.children && node.children.length > 0) {
-      const fromNode = nodesWithPositions.find(n => n.id === node.id)
+      const fromNode = nodesWithPositions.value.find(n => n.id === node.id)
       
       node.children.forEach(child => {
-        const toNode = nodesWithPositions.find(n => n.id === child.id)
+        const toNode = nodesWithPositions.value.find(n => n.id === child.id)
         const branch = child.branchFromParent
         
         if (fromNode && toNode && branch) {
           const isCurrent = branch.is_selected === 1
+          const edgeKey = `${node.id}-${child.id}`
+          const isOnSelectedPath = highlightedEdgeKeys.value.has(edgeKey)
           
           const startX = fromNode.x
           const startY = fromNode.y + NODE_HEIGHT / 2
@@ -370,25 +596,41 @@ const edges = computed(() => {
           let strokeColor = '#D1D1D6'
           let strokeWidth = 1.5
           let markerType = 'url(#arrowhead-unselected)'
+          let showLabel = false
           
           if (isCurrent) {
             strokeColor = '#007AFF'
-            strokeWidth = 2.5
+            strokeWidth = 3
             markerType = 'url(#arrowhead-current)'
+            showLabel = true
+          } else if (isOnSelectedPath) {
+            strokeColor = '#FF9500'
+            strokeWidth = 2.5
+            markerType = 'url(#arrowhead-selected)'
+            showLabel = true
           } else if (lifeStore.isOnCurrentPath(node.id)) {
             strokeColor = '#86868B'
+            strokeWidth = 2
           }
+          
+          const isDimmed = hasSelectedNode.value && !isOnSelectedPath && !isCurrent
           
           edges.push({
             id: `edge-${branch.id}`,
+            key: edgeKey,
             path,
             labelX,
             labelY,
             choiceText: branch.choice_text || '',
             isCurrent,
+            isOnSelectedPath,
             strokeColor,
             strokeWidth,
-            markerType
+            markerType,
+            showLabel,
+            isDimmed,
+            fromId: node.id,
+            toId: child.id
           })
         }
         
@@ -401,12 +643,28 @@ const edges = computed(() => {
   return edges
 })
 
+const visibleEdges = computed(() => {
+  return allEdges.value.filter(e => !e.isDimmed || e.isCurrent)
+})
+
+const dimmedEdges = computed(() => {
+  return allEdges.value.filter(e => e.isDimmed && !e.isCurrent)
+})
+
 function displayTitle(title) {
   if (!title) return ''
-  if (title.length > 8) {
-    return title.substring(0, 8) + '...'
+  if (title.length > 10) {
+    return title.substring(0, 10) + '...'
   }
   return title
+}
+
+function displayLabel(text) {
+  if (!text) return ''
+  if (text.length > 8) {
+    return text.substring(0, 8) + '...'
+  }
+  return text
 }
 
 function zoomIn() {
@@ -447,8 +705,13 @@ function onWheel(event) {
   scale.value = Math.max(0.5, Math.min(2, scale.value + delta))
 }
 
-function handleNodeClick(node) {
-  lifeStore.selectNode(node.id)
+async function handleNodeClick(node) {
+  await lifeStore.fetchNodeDetail(node.id)
+}
+
+function clearSelection() {
+  lifeStore.clearSelection()
+  lifeStore.closeNodeDetail()
 }
 
 watch(() => lifeStore.viewScale, (newScale) => {
